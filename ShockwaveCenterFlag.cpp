@@ -1,0 +1,102 @@
+/*
+ * Copyright (C) 2026 Loymdayddaud
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+#include "bzfsAPI.h"
+#include "plugin_utils.h"
+#include <math.h>
+
+using namespace std;
+
+class ShockwaveCenterFlag : public bz_Plugin
+{
+	virtual const char* Name()
+	{
+		return "Shockwave Center Flag 1.0.0";
+	}
+	virtual void Init(const char*);
+	virtual void Event(bz_EventData*);
+	~ShockwaveCenterFlag();
+
+	virtual void Cleanup(void)
+	{
+		Flush();
+	}
+};
+
+BZ_PLUGIN(ShockwaveCenterFlag)
+
+void ShockwaveCenterFlag::Init(const char*)
+{
+	bz_RegisterCustomFlag("SC", "Shockwave Center", "Firing detonates a shock wave in the middle of the map. Note: you only get one shot.", 0, eGoodFlag);
+	Register(bz_eShotFiredEvent);
+	Register(bz_ePlayerDieEvent);
+}
+
+ShockwaveCenterFlag::~ShockwaveCenterFlag() {}
+
+void ShockwaveCenterFlag::Event(bz_EventData *eventData)
+{
+	switch (eventData->eventType)
+	{
+		case bz_eShotFiredEvent:
+		{
+			bz_ShotFiredEventData_V1* data = (bz_ShotFiredEventData_V1*) eventData;
+			bz_BasePlayerRecord* playerRecord = bz_getPlayerByIndex(data->playerID);
+
+			if (playerRecord && playerRecord->currentFlag == "Shockwave Center (+SC)")
+			{
+				float pos[3];
+				float vel[3];
+				pos[0] = 0;
+				pos[1] = 0;
+				pos[2] = 50;
+				vel[0] = 0;
+				vel[1] = 0;
+				vel[2] = 0;
+				uint32_t shockwaveGUID = bz_fireServerShot("SW", pos, vel, playerRecord->team);
+				bz_setShotMetaData(shockwaveGUID, "type", bz_getPlayerFlag(data->playerID));
+				bz_setShotMetaData(shockwaveGUID, "owner", data->playerID);
+				bz_removePlayerFlag(data->playerID);
+			}
+
+			bz_freePlayerRecord(playerRecord);
+		} break;
+		case bz_ePlayerDieEvent:
+		{
+			bz_PlayerDieEventData_V1* data = (bz_PlayerDieEventData_V1*) eventData;
+			uint32_t shotGUID = bz_getShotGUID(data->killerID, data->shotID);
+
+			if (bz_shotHasMetaData(shotGUID, "type") && bz_shotHasMetaData(shotGUID, "owner"))
+			{
+				std::string flagType = bz_getShotMetaDataS(shotGUID, "type");
+
+				if (flagType == "SC")
+				{
+					data->killerID = bz_getShotMetaDataI(shotGUID, "owner");
+					data->killerTeam = bz_getPlayerTeam(data->killerID);
+				}
+			}
+		} break;
+		default:
+			break;
+	}
+}
